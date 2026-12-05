@@ -76,7 +76,12 @@ focus on the new page's heading. Rendered checks also assert that a lesson's
 answer result and a new wheel selection are announced in a status region, and
 that the sector the wheel opens on is not announced again. When
 the account's chart request fails, rendered checks assert the page says so and
-retries rather than presenting an empty account.
+retries rather than presenting an empty account. Rendered checks also assert
+that a session check that fails is not reported as being signed out: it says
+so, offers a retry, and reads nothing from or writes nothing to this device in
+the meantime. And that deleting a chart asks first — the safe answer holds
+focus — then moves focus to the chart that takes its row, or to the page
+heading when none is left.
 
 Those tests import the app factory with an injected identity, which leaves the
 deployed path uncovered. `bun run smoke:worker` closes that gap: it loads

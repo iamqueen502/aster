@@ -50,7 +50,13 @@ export type Place = {
 
 export type Session = {
   user: { sub: string; name?: string; email?: string } | null
-  mode: 'local' | 'freebuff' | 'setup'
+  /**
+   * `unavailable` is set by the client only, when `/api/session` could not be
+   * read. It is not "signed out": until the request succeeds the app does not
+   * know who the reader is, so neither this device's charts nor an empty
+   * account may stand in for their account.
+   */
+  mode: 'local' | 'freebuff' | 'setup' | 'unavailable'
   database: boolean
 }
 
