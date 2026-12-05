@@ -54,7 +54,7 @@ export function HomePage({ session }: { session: Session | null }) {
     <>
       <section className="hero">
         <p className="eyebrow">Learn to read your own chart</p>
-        <h1>
+        <h1 tabIndex={-1}>
           Your chart is not a horoscope.
           <br />
           It is a map you can learn to read.
@@ -153,6 +153,7 @@ export function ReadingPage({ id, session }: { id: string; session: Session | nu
     chart: null,
     learn: null,
   })
+  const heading = useRef<HTMLHeadingElement | null>(null)
   const [selection, setSelection] = useState<Selection | null>({ kind: 'planet', key: 'sun' })
   const [progress, setProgress] = useState<ProgressState>({ lessons: {} })
   const [progressLoaded, setProgressLoaded] = useState(false)
@@ -184,6 +185,12 @@ export function ReadingPage({ id, session }: { id: string; session: Session | nu
   }, [id, session, attempt])
 
   const chart = useMemo(() => (profile ? computeChart(profile) : null), [profile])
+
+  // The chart arrives after this page mounts, so its heading takes focus once
+  // it exists rather than leaving focus on the link that opened the page.
+  useEffect(() => {
+    if (profile) heading.current?.focus()
+  }, [profile])
 
   // First in every branch, so the region itself persists as the state changes.
   const status = <ReadingStatus state={state} />
@@ -247,7 +254,9 @@ export function ReadingPage({ id, session }: { id: string; session: Session | nu
       <section className="reading-head">
         <div>
           <p className="eyebrow">{id === 'sample' ? 'Sample chart' : 'Your chart'}</p>
-          <h1>{profile.label}</h1>
+          <h1 ref={heading} tabIndex={-1}>
+            {profile.label}
+          </h1>
           <p className="reading-meta">
             {profile.birthDate}
             {profile.timeKnown ? ` · ${profile.birthTime}` : ' · time unknown'} ·{' '}
@@ -585,7 +594,7 @@ export function ProfilesPage({ session }: { session: Session | null }) {
       <section className="reading-head">
         <div>
           <p className="eyebrow">Profiles</p>
-          <h1>Your charts</h1>
+          <h1 tabIndex={-1}>Your charts</h1>
           <p className="reading-meta">
             {canSync(session)
               ? 'Saved to your account, available on any device you sign in on.'
