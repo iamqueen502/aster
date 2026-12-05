@@ -141,6 +141,35 @@ test('a saved chart is only visible to its owner', async () => {
   ).toHaveLength(0)
 })
 
+test('an import keeps its chart id, and repeating it is not a second copy', async () => {
+  const id = crypto.randomUUID()
+  expect((await call('/api/profiles', 'alice', 'POST', { ...chart, id })).status).toBe(201)
+
+  // The same id again finds the chart instead of creating one, and it is not
+  // an edit: a retried import must not overwrite what the account has.
+  const again = await call('/api/profiles', 'alice', 'POST', {
+    ...chart,
+    id,
+    label: 'Second copy',
+  })
+  expect(again.status).toBe(200)
+  expect(await again.json()).toMatchObject({ profile: { id, label: 'My chart' } })
+
+  // Another account may neither read that chart nor take its id.
+  expect((await call('/api/profiles', 'bob', 'POST', { ...chart, id })).status).toBe(409)
+
+  const listed = (await (await call('/api/profiles', 'alice')).json()) as {
+    profiles: { id: string }[]
+  }
+  expect(listed.profiles.filter((entry) => entry.id === id)).toHaveLength(1)
+
+  expect(
+    (await call('/api/profiles', 'alice', 'POST', { ...chart, id: 'not-an-id' })).status,
+  ).toBe(400)
+
+  expect((await call(`/api/profiles/${id}`, 'alice', 'DELETE')).status).toBe(200)
+})
+
 test('lesson progress round-trips per account and per chart', async () => {
   const chartKey = 'd6f54b4d-e5c9-4f35-a086-6734eefbf9c2/houses'
   const saved = await call('/api/progress', 'alice', 'PUT', {
