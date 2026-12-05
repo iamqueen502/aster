@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { computeChart } from '../shared/astro'
 import { ELEMENTS, glyphText, MODES, ORDINALS, PLANET_BY_KEY, SIGN_BY_INDEX } from '../shared/content'
 import { SAMPLE_PROFILE } from '../shared/sample'
@@ -127,11 +127,40 @@ function ChartWarnings({ warnings }: { warnings: string[] }) {
   )
 }
 
+/**
+ * The reading page's load state, announced through a region that mounts empty
+ * and fills afterwards, so the text arrives as a change rather than silently.
+ * A failure speaks through its own alert, so this region says nothing for it.
+ */
+function ReadingStatus({ state }: { state: 'loading' | 'ready' | 'missing' | 'failed' }) {
+  const message =
+    state === 'loading'
+      ? 'Loading this chart.'
+      : state === 'ready'
+        ? 'This chart is ready.'
+        : state === 'missing'
+          ? 'That chart is not in your profiles.'
+          : ''
+  const [announced, setAnnounced] = useState('')
+  useEffect(() => {
+    setAnnounced(message)
+  }, [message])
+  return (
+    <p role="status" aria-atomic="true" className="visually-hidden">
+      {announced}
+    </p>
+  )
+}
+
 export function ReadingPage({ id, session }: { id: string; session: Session | null }) {
   const [profile, setProfile] = useState<Profile | null>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'missing' | 'failed'>('loading')
   const [attempt, setAttempt] = useState(0)
   const [tab, setTab] = useState<'chart' | 'learn'>('chart')
+  const tabButtons = useRef<Record<'chart' | 'learn', HTMLButtonElement | null>>({
+    chart: null,
+    learn: null,
+  })
   const [selection, setSelection] = useState<Selection | null>({ kind: 'planet', key: 'sun' })
   const [progress, setProgress] = useState<ProgressState>({ lessons: {} })
   const [progressLoaded, setProgressLoaded] = useState(false)
@@ -164,32 +193,65 @@ export function ReadingPage({ id, session }: { id: string; session: Session | nu
 
   const chart = useMemo(() => (profile ? computeChart(profile) : null), [profile])
 
+  // First in every branch, so the region itself persists as the state changes.
+  const status = <ReadingStatus state={state} />
+
   if (state === 'failed')
     return (
-      <div className="notice">
-        <p role="alert">Could not load this chart. Check your connection and try again.</p>
-        <button onClick={() => setAttempt((count) => count + 1)}>Try again</button>
-        <button className="quiet" onClick={() => navigate('/profiles')}>
-          Back to profiles
-        </button>
-      </div>
+      <>
+        {status}
+        <div className="notice">
+          <p role="alert">Could not load this chart. Check your connection and try again.</p>
+          <button onClick={() => setAttempt((count) => count + 1)}>Try again</button>
+          <button className="quiet" onClick={() => navigate('/profiles')}>
+            Back to profiles
+          </button>
+        </div>
+      </>
     )
   if (state === 'missing')
     return (
-      <div className="notice">
-        <p>That chart is not in your profiles.</p>
-        <button onClick={() => navigate('/profiles')}>Back to profiles</button>
-      </div>
+      <>
+        {status}
+        <div className="notice">
+          <p>That chart is not in your profiles.</p>
+          <button onClick={() => navigate('/profiles')}>Back to profiles</button>
+        </div>
+      </>
     )
-  if (!profile || !chart) return <p className="notice">Calculating…</p>
+  if (!profile || !chart)
+    return (
+      <>
+        {status}
+        <p className="notice">Calculating…</p>
+      </>
+    )
 
   function update(next: ProgressState) {
     setProgress(next)
     void saveProgress(next, session)
   }
 
+  /** A tablist promises the arrow keys, Home and End, with roving focus. */
+  function stepTab(event: KeyboardEvent<HTMLButtonElement>) {
+    const order: ('chart' | 'learn')[] = ['chart', 'learn']
+    const at = order.indexOf(tab)
+    let next: 'chart' | 'learn' | undefined
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown')
+      next = order[(at + 1) % order.length]
+    else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp')
+      next = order[(at + order.length - 1) % order.length]
+    else if (event.key === 'Home') next = order[0]
+    else if (event.key === 'End') next = order[order.length - 1]
+    if (!next) return
+    event.preventDefault()
+    setTab(next)
+    tabButtons.current[next]?.focus()
+  }
+
   return (
     <>
+      {status}
       <section className="reading-head">
         <div>
           <p className="eyebrow">{id === 'sample' ? 'Sample chart' : 'Your chart'}</p>
@@ -201,7 +263,12 @@ export function ReadingPage({ id, session }: { id: string; session: Session | nu
           </p>
         </div>
         <div className="reading-actions">
-          <button className="quiet" onClick={() => setEditing(!editing)}>
+          <button
+            className="quiet"
+            aria-expanded={editing}
+            aria-controls="edit-details"
+            onClick={() => setEditing(!editing)}
+          >
             {editing ? 'Close' : 'Edit details'}
           </button>
           {id !== 'sample' && (
@@ -213,7 +280,7 @@ export function ReadingPage({ id, session }: { id: string; session: Session | nu
       </section>
 
       {editing && (
-        <section className="edit-panel">
+        <section className="edit-panel" id="edit-details">
           <BirthForm
             session={session}
             profile={profile}
@@ -229,18 +296,32 @@ export function ReadingPage({ id, session }: { id: string; session: Session | nu
 
       <div className="tabs" role="tablist" aria-label="Chart and lessons">
         <button
+          id="reading-tab-chart"
           role="tab"
           aria-selected={tab === 'chart'}
+          aria-controls="reading-panel"
+          tabIndex={tab === 'chart' ? 0 : -1}
+          ref={(node) => {
+            tabButtons.current.chart = node
+          }}
           className={tab === 'chart' ? 'is-active' : ''}
           onClick={() => setTab('chart')}
+          onKeyDown={stepTab}
         >
           The chart
         </button>
         <button
+          id="reading-tab-learn"
           role="tab"
           aria-selected={tab === 'learn'}
+          aria-controls="reading-panel"
+          tabIndex={tab === 'learn' ? 0 : -1}
+          ref={(node) => {
+            tabButtons.current.learn = node
+          }}
           className={tab === 'learn' ? 'is-active' : ''}
           onClick={() => setTab('learn')}
+          onKeyDown={stepTab}
         >
           Learn
         </button>
@@ -249,7 +330,7 @@ export function ReadingPage({ id, session }: { id: string; session: Session | nu
       <ChartWarnings warnings={chart.warnings} />
 
       {tab === 'chart' ? (
-        <>
+        <div role="tabpanel" id="reading-panel" aria-labelledby="reading-tab-chart">
           <div className="chart-layout">
             <ChartWheel chart={chart} selected={selection} onSelect={setSelection} />
             <PinnedCard chart={chart} selection={selection} onSelect={setSelection} />
@@ -395,16 +476,20 @@ export function ReadingPage({ id, session }: { id: string; session: Session | nu
               </li>
             </ol>
           </details>
-        </>
+        </div>
       ) : progressLoaded ? (
-        <Learn
-          chart={chart}
-          chartId={profile.id}
-          progress={progress}
-          onProgress={update}
-        />
+        <div role="tabpanel" id="reading-panel" aria-labelledby="reading-tab-learn">
+          <Learn
+            chart={chart}
+            chartId={profile.id}
+            progress={progress}
+            onProgress={update}
+          />
+        </div>
       ) : (
-        <p className="notice">Loading your progress…</p>
+        <div role="tabpanel" id="reading-panel" aria-labelledby="reading-tab-learn">
+          <p className="notice">Loading your progress…</p>
+        </div>
       )}
     </>
   )
