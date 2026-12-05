@@ -1,6 +1,6 @@
-import type { KeyboardEvent } from 'react'
+import { useRef, type KeyboardEvent } from 'react'
 import type { BodyKey, Chart, Placement } from '../shared/types'
-import { glyphText, HOUSES, PLANET_BY_KEY, SIGN_BY_INDEX, SIGNS } from '../shared/content'
+import { glyphText, HOUSES, ORDINALS, PLANET_BY_KEY, SIGN_BY_INDEX, SIGNS } from '../shared/content'
 
 export type Selection =
   | { kind: 'planet'; key: BodyKey }
@@ -80,16 +80,50 @@ export function ChartWheel({
   const asc = chart.ascendant ? angleOf(chart.ascendant.lon) : null
   const mc = chart.midheaven ? angleOf(chart.midheaven.lon) : null
   const byKey = new Map(chart.bodies.map((body) => [body.key, body]))
+  const sectorRefs = useRef<Record<string, SVGGElement | null>>({})
 
-  const activate = (selection: Selection) => ({
+  // One tab stop for the whole wheel, with the arrow keys moving between its
+  // sectors: dozens of stops would turn the wheel into a keyboard maze. The
+  // order matches the drawing — signs, then houses, then planets.
+  const targets: Selection[] = [
+    ...SIGNS.map((sign) => ({ kind: 'sign', index: sign.index }) as Selection),
+    ...(chart.houses ?? []).map((house) => ({ kind: 'house', index: house.index }) as Selection),
+    ...laid.map(({ body }) => ({ kind: 'planet', key: body.key }) as Selection),
+  ]
+  const current = targets.findIndex((target) => isSame(selected, target))
+  const stopKey = keyOf(targets[current === -1 ? 0 : current] ?? targets[0]!)
+
+  function stepSector(event: KeyboardEvent<SVGGElement>) {
+    const at = targets.findIndex((target) => isSame(selected, target))
+    let next: number | undefined
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown')
+      next = at === -1 ? 0 : (at + 1) % targets.length
+    else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp')
+      next = at === -1 ? targets.length - 1 : (at + targets.length - 1) % targets.length
+    else if (event.key === 'Home') next = 0
+    else if (event.key === 'End') next = targets.length - 1
+    if (next === undefined) return
+    event.preventDefault()
+    onSelect(targets[next]!)
+    sectorRefs.current[keyOf(targets[next]!)]?.focus()
+  }
+
+  const activate = (selection: Selection, label: string) => ({
     role: 'button' as const,
-    tabIndex: 0,
+    'aria-label': label,
+    'aria-pressed': isSame(selected, selection),
+    tabIndex: keyOf(selection) === stopKey ? 0 : -1,
+    ref: (node: SVGGElement | null) => {
+      sectorRefs.current[keyOf(selection)] = node
+    },
     onClick: () => onSelect(selection),
-    onKeyDown: (event: KeyboardEvent) => {
+    onKeyDown: (event: KeyboardEvent<SVGGElement>) => {
       if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault()
         onSelect(selection)
+        return
       }
+      stepSector(event)
     },
   })
 
@@ -133,7 +167,7 @@ export function ChartWheel({
           const active = isSame(selected, { kind: 'sign', index: sign.index })
           const [gx, gy] = point(288, from + 15)
           return (
-            <g key={sign.name} {...activate({ kind: 'sign', index: sign.index })}>
+            <g key={sign.name} {...activate({ kind: 'sign', index: sign.index }, `${sign.name} sign`)}>
               <path
                 d={sector(R_OUT, R_SIGN, from, to)}
                 className={`wheel-sign element-${sign.element}${active ? ' is-selected' : ''}`}
@@ -162,8 +196,9 @@ export function ChartWheel({
           const active = isSame(selected, { kind: 'house', index: house.index })
           const [cx1, cy1] = point(R_SIGN, from)
           const [cx2, cy2] = point(R_HOUSE, from)
+          const name = `${ORDINALS[house.index - 1]} house, ${HOUSES[house.index - 1]!.name}`
           return (
-            <g key={house.index} {...activate({ kind: 'house', index: house.index })}>
+            <g key={house.index} {...activate({ kind: 'house', index: house.index }, name)}>
               <line x1={cx1} y1={cy1} x2={cx2} y2={cy2} className="wheel-cusp" />
               <circle
                 cx={hx}
@@ -184,8 +219,9 @@ export function ChartWheel({
           const [x, y] = point(radius, angle)
           const active = isSame(selected, { kind: 'planet', key: body.key })
           const planet = PLANET_BY_KEY[body.key]
+          const label = `${planet.name} in ${SIGN_BY_INDEX(body.sign).name}${body.retrograde ? ', retrograde' : ''}`
           return (
-            <g key={body.key} {...activate({ kind: 'planet', key: body.key })}>
+            <g key={body.key} {...activate({ kind: 'planet', key: body.key }, label)}>
               <circle
                 cx={x}
                 cy={y}
