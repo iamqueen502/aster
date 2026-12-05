@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { Chart, ProgressState } from '../shared/types'
 import { buildLessons } from './lessons'
+import { Announce } from './status'
 
 export function Learn({
   chart,
@@ -161,6 +162,16 @@ export function Learn({
           </div>
         ) : step?.kind === 'ask' ? (
           <div className="step">
+            {/* The options only change colour, so the result is said here. */}
+            <Announce
+              message={
+                picked
+                  ? picked === step.answer
+                    ? 'Right.'
+                    : `Not quite — the answer is ${step.answer}.`
+                  : ''
+              }
+            />
             <h4>{step.prompt}</h4>
             <div className={`options${step.options.length > 6 ? ' wide' : ''}`}>
               {step.options.map((option) => {

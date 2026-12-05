@@ -71,7 +71,9 @@ checks also assert the wheel is a single tab stop with named, pressed sectors
 and arrow keys between them, and that the birth form marks and explains the
 field it rejected and announces its place search. Rendered checks also
 assert the skip link moves focus past the header and that a route change lands
-focus on the new page's heading. When
+focus on the new page's heading. Rendered checks also assert that a lesson's
+answer result and a new wheel selection are announced in a status region, and
+that the sector the wheel opens on is not announced again. When
 the account's chart request fails, rendered checks assert the page says so and
 retries rather than presenting an empty account.
 
