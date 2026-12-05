@@ -66,7 +66,10 @@ control and answer the arrow keys, that its load state arrives in a status
 region, and that "Edit details" says whether its panel is open. The same
 rendered checks assert the Learn tablist names its panel and follows the arrow
 keys, and that the profiles page's notices — its load state and the charts
-brought over from this device — arrive in one status region. When
+brought over from this device — arrive in one status region. Rendered
+checks also assert the wheel is a single tab stop with named, pressed sectors
+and arrow keys between them, and that the birth form marks and explains the
+field it rejected and announces its place search. When
 the account's chart request fails, rendered checks assert the page says so and
 retries rather than presenting an empty account.
 

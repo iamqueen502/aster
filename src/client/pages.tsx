@@ -19,6 +19,7 @@ import {
   saveProgress,
 } from './store'
 import { navigate } from './router'
+import { Announce } from './status'
 
 function BigThree({ chart }: { chart: Chart }) {
   const sun = chart.bodies.find((body) => body.key === 'sun')!
@@ -124,23 +125,6 @@ function ChartWarnings({ warnings }: { warnings: string[] }) {
         <li key={warning.slice(0, 20)}>{warning}</li>
       ))}
     </ul>
-  )
-}
-
-/**
- * A status message, announced through a region that mounts empty and fills
- * afterwards, so the text arrives as a change rather than being missed
- * because it was already there when the region appeared.
- */
-function Announce({ message }: { message: string }) {
-  const [announced, setAnnounced] = useState('')
-  useEffect(() => {
-    setAnnounced(message)
-  }, [message])
-  return (
-    <p role="status" aria-atomic="true" className="visually-hidden">
-      {announced}
-    </p>
   )
 }
 
