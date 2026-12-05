@@ -1,0 +1,118 @@
+import { useEffect, useRef, useState, type MouseEvent } from 'react'
+import type { Session } from '../shared/types'
+import { HomePage, ProfilesPage, ReadingPage } from './pages'
+import { navigate, parseRoute, type Route } from './router'
+
+export function App() {
+  const [route, setRoute] = useState<Route>(() => parseRoute(location.pathname))
+  const [session, setSession] = useState<Session | null>(null)
+  const main = useRef<HTMLElement | null>(null)
+  const first = useRef(true)
+
+  useEffect(() => {
+    const onPop = () => setRoute(parseRoute(location.pathname))
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
+
+  useEffect(() => {
+    let live = true
+    fetch('/api/session')
+      .then((response) => response.json() as Promise<Session>)
+      .then((data) => {
+        if (live) setSession(data)
+      })
+      .catch(() => {
+        // Without a session endpoint the app still works from local storage.
+        if (live) setSession({ user: null, mode: 'setup', database: false })
+      })
+    return () => {
+      live = false
+    }
+  }, [])
+
+  // A route change replaces the page, so focus moves to its heading rather
+  // than staying on the link that opened it. The first render is left alone:
+  // on load the page the reader asked for is already in front of them. The
+  // reading page's heading arrives with its chart, so it takes focus then.
+  useEffect(() => {
+    if (first.current) {
+      first.current = false
+      return
+    }
+    const heading = main.current?.querySelector<HTMLElement>('h1')
+    if (heading) {
+      heading.focus()
+      return
+    }
+    main.current?.focus()
+  }, [route])
+
+  const link = (to: string) => (event: MouseEvent) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return
+    event.preventDefault()
+    navigate(to)
+  }
+
+  return (
+    <div className="shell">
+      <a
+        className="skip-link"
+        href="#main-content"
+        onClick={(event) => {
+          event.preventDefault()
+          main.current?.focus()
+        }}
+      >
+        Skip to content
+      </a>
+      <header className="site-head">
+        <a className="wordmark" href="/" onClick={link('/')}>
+          <span aria-hidden="true">✦</span> Aster
+        </a>
+        <nav aria-label="Main">
+          <a href="/" onClick={link('/')} aria-current={route.name === 'home' ? 'page' : undefined}>
+            Chart
+          </a>
+          <a
+            href="/profiles"
+            onClick={link('/profiles')}
+            aria-current={route.name === 'profiles' ? 'page' : undefined}
+          >
+            Profiles
+          </a>
+        </nav>
+        <div className="account">
+          {session?.mode === 'local' ? (
+            <span className="badge">Local preview</span>
+          ) : session?.user ? (
+            <>
+              <span className="who">{session.user.name || session.user.email || 'Signed in'}</span>
+              <form method="post" action="/auth/freebuff/signout">
+                <button className="quiet">Sign out</button>
+              </form>
+            </>
+          ) : session?.mode === 'freebuff' ? (
+            <a className="button small" href="/auth/freebuff/signin?returnTo=%2F">
+              Sign in
+            </a>
+          ) : null}
+        </div>
+      </header>
+
+      <main id="main-content" ref={main} tabIndex={-1}>
+        {route.name === 'home' && <HomePage session={session} />}
+        {route.name === 'profiles' && <ProfilesPage session={session} />}
+        {route.name === 'reading' && <ReadingPage id={route.id} session={session} />}
+      </main>
+
+      <footer className="site-foot">
+        <p>
+          Positions are computed from an astronomical ephemeris; meanings are one reading of an old
+          tradition. For reflection, not medical, legal or financial advice.
+        </p>
+        <p className="hint">Aster · learn to read your own chart</p>
+      </footer>
+    </div>
+  )
+}

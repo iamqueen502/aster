@@ -11,6 +11,7 @@
     "tests/profiles-error.test.tsx",
     "tests/reading-a11y.test.tsx",
     "tests/learn-profiles-a11y.test.tsx",
-    "tests/wheel-form-a11y.test.tsx"
+    "tests/wheel-form-a11y.test.tsx",
+    "tests/shell-a11y.test.tsx"
   ]
 }

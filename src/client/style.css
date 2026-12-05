@@ -66,6 +66,26 @@ a {
   border-radius: 4px;
 }
 
+/* Off-screen until focused: the first stop that skips the header without
+   being part of the page's look. */
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 20;
+  padding: 10px 16px;
+  border-radius: 0 0 10px 0;
+  background: var(--gold);
+  color: #171226;
+  font-size: 14px;
+  font-weight: 550;
+  text-decoration: none;
+}
+
+.skip-link:focus {
+  left: 0;
+}
+
 .shell {
   min-height: 100vh;
   display: flex;
