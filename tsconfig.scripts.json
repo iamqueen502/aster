@@ -4,5 +4,7 @@
     "lib": ["ES2023"],
     "types": ["bun"]
   },
-  "include": ["scripts"]
+  "include": ["scripts"],
+  // Playwright compiles its own specs and brings @playwright/test with it.
+  "exclude": ["scripts/browser"]
 }

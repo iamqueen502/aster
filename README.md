@@ -31,6 +31,7 @@ bun run typecheck
 bun test
 bun run build
 bun run smoke:worker   # boots the built worker in workerd
+bun run smoke:browser  # drives the shell in Chromium against bun run dev
 ```
 
 The dev server binds to `0.0.0.0` and runs the Worker with a local D1 database.
@@ -87,6 +88,14 @@ OpenID provider that implements discovery, PKCE, token exchange and revocation,
 so the wiring is exercised without Freebuff credentials. It does not test
 Freebuff's real issuer, a real consent screen or a real account; those need a
 deployed origin and a browser.
+
+`bun run smoke:browser` runs a Playwright test whose own server setting boots
+`bun run dev` (or reuses one already running): in Chromium it tabs to the skip
+link, presses Enter and checks the main region has focus, then follows the
+Profiles link and checks the new page's heading has focus — the two behaviours
+a DOM test can only imitate. It needs `bunx playwright install chromium` once
+on a machine with a browser's libraries, and it does not cover Safari, Firefox
+or a screen reader.
 
 ## Limits
 
