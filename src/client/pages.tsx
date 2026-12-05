@@ -17,6 +17,7 @@ import {
   importLocalProfiles,
   persistProfile,
   saveProgress,
+  sessionKnown,
 } from './store'
 import { navigate } from './router'
 import { Announce } from './status'
@@ -160,7 +161,9 @@ export function ReadingPage({ id, session }: { id: string; session: Session | nu
   const [editing, setEditing] = useState(false)
 
   useEffect(() => {
-    if (!session) return
+    // An unanswered session may be a signed-in reader we could not ask about,
+    // so this page waits for the shell's check instead of guessing.
+    if (!session || session.mode === 'unavailable') return
     let live = true
     setProgressLoaded(false)
     setState('loading')
@@ -222,7 +225,9 @@ export function ReadingPage({ id, session }: { id: string; session: Session | nu
     return (
       <>
         {status}
-        <p className="notice">Calculating…</p>
+        <p className="notice">
+          {session?.mode === 'unavailable' ? 'Waiting to check your sign-in.' : 'Calculating…'}
+        </p>
       </>
     )
 
@@ -505,6 +510,18 @@ export function ProfilesPage({ session }: { session: Session | null }) {
   const [draft, setDraft] = useState('')
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
+  const [deleting, setDeleting] = useState<string | null>(null)
+  const heading = useRef<HTMLHeadingElement | null>(null)
+  const keepButton = useRef<HTMLButtonElement | null>(null)
+  const rowButtons = useRef<
+    Record<string, { open: HTMLButtonElement | null; remove: HTMLButtonElement | null }>
+  >({})
+  // Where focus goes when a row's buttons are replaced or removed, since a
+  // focused button that leaves the page drops the reader at the body.
+  const [focusTarget, setFocusTarget] = useState<
+    { kind: 'open' | 'delete'; id: string } | { kind: 'heading' } | null
+  >(null)
+  const known = sessionKnown(session)
   const local = typeof window === 'undefined' ? 0 : localProfileCount()
   // One region for what this page says on its own: the load state and the
   // result of bringing this device's charts over. A failed load speaks
@@ -520,7 +537,9 @@ export function ProfilesPage({ session }: { session: Session | null }) {
           : 'Your charts are ready.')
 
   useEffect(() => {
-    if (!session) return
+    // As on the reading page: until the shell knows who the reader is, this
+    // list can neither claim to be theirs nor claim to be empty.
+    if (!session || session.mode === 'unavailable') return
     let live = true
     setLoading(true)
     setLoadError('')
@@ -545,6 +564,20 @@ export function ProfilesPage({ session }: { session: Session | null }) {
     }
   }, [session, attempt])
 
+  // Asking first puts focus on the answer that changes nothing, so a second
+  // Enter cannot delete a chart by accident.
+  useEffect(() => {
+    if (deleting) keepButton.current?.focus()
+  }, [deleting])
+
+  useEffect(() => {
+    if (!focusTarget) return
+    if (focusTarget.kind === 'heading') heading.current?.focus()
+    else if (focusTarget.kind === 'open') rowButtons.current[focusTarget.id]?.open?.focus()
+    else rowButtons.current[focusTarget.id]?.remove?.focus()
+    setFocusTarget(null)
+  }, [focusTarget])
+
   async function rename(profile: Profile) {
     const label = draft.trim()
     if (!label) return
@@ -568,12 +601,29 @@ export function ProfilesPage({ session }: { session: Session | null }) {
   }
 
   async function remove(profile: Profile) {
+    const index = profiles.findIndex((entry) => entry.id === profile.id)
     try {
       await deleteProfile(profile.id, session)
-      setProfiles(profiles.filter((entry) => entry.id !== profile.id))
+      const left = profiles.filter((entry) => entry.id !== profile.id)
+      setProfiles(left)
+      setDeleting(null)
+      setError('')
+      setMessage(`Deleted “${profile.label}”.`)
+      // The row's own buttons go with it, so focus moves to the chart that
+      // takes its place, or to the heading when none is left.
+      const next = left[Math.min(index, left.length - 1)]
+      setFocusTarget(next ? { kind: 'open', id: next.id } : { kind: 'heading' })
     } catch (e) {
+      setDeleting(null)
+      setFocusTarget({ kind: 'delete', id: profile.id })
       setError(e instanceof Error ? e.message : 'Could not delete that chart.')
     }
+  }
+
+  /** Backing out of the question returns focus to the button that asked it. */
+  function keep(profile: Profile) {
+    setDeleting(null)
+    setFocusTarget({ kind: 'delete', id: profile.id })
   }
 
   async function bringOver() {
@@ -594,11 +644,15 @@ export function ProfilesPage({ session }: { session: Session | null }) {
       <section className="reading-head">
         <div>
           <p className="eyebrow">Profiles</p>
-          <h1 tabIndex={-1}>Your charts</h1>
+          <h1 ref={heading} tabIndex={-1}>
+            Your charts
+          </h1>
           <p className="reading-meta">
             {canSync(session)
               ? 'Saved to your account, available on any device you sign in on.'
-              : 'Saved in this browser only. Sign in to keep them across devices.'}
+              : known
+                ? 'Saved in this browser only. Sign in to keep them across devices.'
+                : 'Waiting to check whether these charts are in your account.'}
           </p>
         </div>
         <div className="reading-actions">
@@ -675,9 +729,40 @@ export function ProfilesPage({ session }: { session: Session | null }) {
                       Cancel
                     </button>
                   </>
+                ) : deleting === profile.id ? (
+                  <span
+                    className="confirm-delete"
+                    onKeyDown={(event) => {
+                      if (event.key !== 'Escape') return
+                      event.stopPropagation()
+                      keep(profile)
+                    }}
+                  >
+                    <span className="hint">Delete this chart?</span>
+                    <button onClick={() => void remove(profile)}>Delete chart</button>
+                    <button
+                      className="quiet"
+                      ref={(node) => {
+                        keepButton.current = node
+                      }}
+                      onClick={() => keep(profile)}
+                    >
+                      Keep
+                    </button>
+                  </span>
                 ) : (
                   <>
-                    <button onClick={() => navigate(`/r/${profile.id}`)}>Open</button>
+                    <button
+                      ref={(node) => {
+                        rowButtons.current[profile.id] = {
+                          open: node,
+                          remove: rowButtons.current[profile.id]?.remove ?? null,
+                        }
+                      }}
+                      onClick={() => navigate(`/r/${profile.id}`)}
+                    >
+                      Open
+                    </button>
                     <button
                       className="quiet"
                       onClick={() => {
@@ -687,7 +772,19 @@ export function ProfilesPage({ session }: { session: Session | null }) {
                     >
                       Rename
                     </button>
-                    <button className="quiet" onClick={() => void remove(profile)}>
+                    <button
+                      className="quiet"
+                      ref={(node) => {
+                        rowButtons.current[profile.id] = {
+                          open: rowButtons.current[profile.id]?.open ?? null,
+                          remove: node,
+                        }
+                      }}
+                      onClick={() => {
+                        setError('')
+                        setDeleting(profile.id)
+                      }}
+                    >
                       Delete
                     </button>
                   </>
@@ -708,7 +805,9 @@ export function ProfilesPage({ session }: { session: Session | null }) {
         <p className="hint">
           {canSync(session)
             ? 'Only your account can read them: every query is scoped to your user id.'
-            : 'Signed out, everything stays in this browser and never leaves it.'}
+            : known
+              ? 'Signed out, everything stays in this browser and never leaves it.'
+              : 'Until that check succeeds, nothing is read from or written to this browser.'}
         </p>
       </section>
     </>

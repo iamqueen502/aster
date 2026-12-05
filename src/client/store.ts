@@ -8,6 +8,18 @@ export function canSync(session: Session | null): boolean {
   return Boolean(session?.user && session.database && session.mode !== 'setup')
 }
 
+const UNKNOWN_SESSION =
+  'We could not check whether you are signed in. Try again in a moment.'
+
+/**
+ * A session is known once `/api/session` has answered. `null` means it has not
+ * answered yet and `unavailable` means it failed; in both cases the reader may
+ * be signed in, so this device's storage must not answer for their account.
+ */
+export function sessionKnown(session: Session | null): session is Session {
+  return session !== null && session.mode !== 'unavailable'
+}
+
 type StorageLike = {
   getItem(key: string): string | null
   setItem(key: string, value: string): void
@@ -61,6 +73,9 @@ export async function listProfiles(session: Session | null): Promise<Profile[]> 
     const result = await api<{ profiles: Profile[] }>('/api/profiles')
     return result.profiles
   }
+  // An unanswered session may belong to a signed-in reader, so refusing is
+  // safer than showing them an empty browser store as if it were their account.
+  if (!sessionKnown(session)) throw new Error(UNKNOWN_SESSION)
   return localProfiles()
 }
 
@@ -83,6 +98,9 @@ async function saveProfile(
     })
     return result.profile
   }
+  // Never write to this browser while it is still unclear who the reader is:
+  // a chart saved there would look lost on the next signed-in visit.
+  if (!sessionKnown(session)) throw new Error(UNKNOWN_SESSION)
   const now = Date.now()
   const profile: Profile = {
     ...input,
@@ -106,6 +124,7 @@ async function updateProfile(
     })
     return result.profile
   }
+  if (!sessionKnown(session)) throw new Error(UNKNOWN_SESSION)
   const existing = localProfiles().find((profile) => profile.id === id)
   if (!existing) throw new Error('That chart is not on this device.')
   const updated: Profile = { ...existing, ...input, updatedAt: Date.now() }
@@ -121,6 +140,7 @@ export async function deleteProfile(id: string, session: Session | null): Promis
     await api(`/api/profiles/${id}`, { method: 'DELETE' })
     return
   }
+  if (!sessionKnown(session)) throw new Error(UNKNOWN_SESSION)
   writeJson(
     PROFILES_KEY,
     localProfiles().filter((profile) => profile.id !== id),
@@ -181,6 +201,7 @@ export async function loadProgress(session: Session | null): Promise<ProgressSta
       return mergeProgress(readJson<ProgressState>(PROGRESS_KEY, EMPTY), pendingProgress())
     }
   }
+  if (!sessionKnown(session)) throw new Error(UNKNOWN_SESSION)
   return readJson<ProgressState>(PROGRESS_KEY, EMPTY)
 }
 

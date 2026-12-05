@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import type { Profile, ProfileInput, Session } from '../src/shared/types'
-import { localProfiles, persistProfile } from '../src/client/store'
+import { deleteProfile, listProfiles, localProfiles, persistProfile } from '../src/client/store'
 
 const signedIn: Session = {
   user: { sub: 'alice' },
@@ -106,4 +106,22 @@ test('editing a chart kept on this device also leaves one copy', async () => {
   expect(localProfiles()).toHaveLength(1)
   expect(localProfiles()[0]).toMatchObject({ id: created.id, label: 'Edited on device' })
   expect(calls).toHaveLength(0)
+})
+
+// A session the app could not read is not a signed-out visitor: the chart may
+// belong to an account, so nothing may be read from or written to this device.
+test('an unanswered session never stands in for this device', async () => {
+  globalThis.fetch = (async () => {
+    throw new TypeError('Network connection lost.')
+  }) as unknown as typeof fetch
+  const unavailable: Session = { user: null, mode: 'unavailable', database: false }
+  const message = /could not check whether you are signed in/
+
+  await expect(listProfiles(unavailable)).rejects.toThrow(message)
+  await expect(persistProfile(input, null, unavailable)).rejects.toThrow(message)
+  await expect(deleteProfile('absent', unavailable)).rejects.toThrow(message)
+  // Still asking is just as unknown as a failed answer.
+  await expect(listProfiles(null)).rejects.toThrow(message)
+
+  expect(localProfiles()).toHaveLength(0)
 })

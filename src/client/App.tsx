@@ -6,6 +6,7 @@ import { navigate, parseRoute, type Route } from './router'
 export function App() {
   const [route, setRoute] = useState<Route>(() => parseRoute(location.pathname))
   const [session, setSession] = useState<Session | null>(null)
+  const [sessionAttempt, setSessionAttempt] = useState(0)
   const main = useRef<HTMLElement | null>(null)
   const first = useRef(true)
 
@@ -17,19 +18,22 @@ export function App() {
 
   useEffect(() => {
     let live = true
+    setSession(null)
     fetch('/api/session')
       .then((response) => response.json() as Promise<Session>)
       .then((data) => {
         if (live) setSession(data)
       })
       .catch(() => {
-        // Without a session endpoint the app still works from local storage.
-        if (live) setSession({ user: null, mode: 'setup', database: false })
+        // A failed session check is not a signed-out visitor: it may be a
+        // signed-in one we could not ask about. Say so and offer a retry,
+        // rather than showing an empty account or saving to this browser.
+        if (live) setSession({ user: null, mode: 'unavailable', database: false })
       })
     return () => {
       live = false
     }
-  }, [])
+  }, [sessionAttempt])
 
   // A route change replaces the page, so focus moves to its heading rather
   // than staying on the link that opened it. The first render is left alone:
@@ -101,6 +105,15 @@ export function App() {
       </header>
 
       <main id="main-content" ref={main} tabIndex={-1}>
+        {session?.mode === 'unavailable' && (
+          <div className="notice session-unavailable">
+            <p role="alert">
+              We could not check whether you are signed in, so your charts are not shown or
+              saved yet. That is not the same as being signed out.
+            </p>
+            <button onClick={() => setSessionAttempt((count) => count + 1)}>Check again</button>
+          </div>
+        )}
         {route.name === 'home' && <HomePage session={session} />}
         {route.name === 'profiles' && <ProfilesPage session={session} />}
         {route.name === 'reading' && <ReadingPage id={route.id} session={session} />}
