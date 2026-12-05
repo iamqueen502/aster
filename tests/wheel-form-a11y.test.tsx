@@ -120,6 +120,39 @@ test('the wheel is one tab stop and the arrow keys move between sectors', async 
   expect(document.activeElement).toBe(sectors[0])
 })
 
+test('a new wheel selection is announced, but the first one is not', async () => {
+  await act(async () => {
+    root.render(<WheelHarness />)
+  })
+
+  const status = container.querySelector<HTMLElement>('[role="status"]')
+  expect(status).not.toBeNull()
+  expect(status!.getAttribute('aria-atomic')).toBe('true')
+  // The sector the wheel opens on is already on screen.
+  expect(status!.textContent).toBe('')
+
+  const aries = [...container.querySelectorAll<HTMLButtonElement>('.legend-item')].find((button) =>
+    button.textContent?.includes('Aries'),
+  )!
+  await act(async () => {
+    aries.click()
+  })
+  expect(status!.textContent).toBe('Selected: Aries sign.')
+
+  const sectors = [...container.querySelectorAll<SVGGElement>('svg [role="button"]')]
+  const house = sectors.find((sector) => sector.getAttribute('aria-label')?.startsWith('1st house'))!
+  await act(async () => {
+    house.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  })
+  expect(status!.textContent).toBe(`Selected: ${house.getAttribute('aria-label')}.`)
+
+  const sun = sectors.find((sector) => sector.getAttribute('aria-label')?.startsWith('Sun in'))!
+  await act(async () => {
+    sun.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  })
+  expect(status!.textContent).toMatch(/^Selected: Sun in /)
+})
+
 test('the birth form marks the field it rejected and says why there', async () => {
   await renderForm()
   const date = container.querySelector<HTMLInputElement>('input[type="date"]')!

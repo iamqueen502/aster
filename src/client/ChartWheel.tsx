@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { BodyKey, Chart, Placement } from '../shared/types'
 import { glyphText, HOUSES, ORDINALS, PLANET_BY_KEY, SIGN_BY_INDEX, SIGNS } from '../shared/content'
 
@@ -49,6 +49,18 @@ const keyOf = (selection: Selection) =>
 
 const isSame = (a: Selection | null, b: Selection) => a !== null && keyOf(a) === keyOf(b)
 
+/** What a screen reader hears when the selection changes, in the sector's own words. */
+function announceSelection(chart: Chart, selection: Selection | null) {
+  if (!selection) return ''
+  if (selection.kind === 'sign') return `Selected: ${SIGN_BY_INDEX(selection.index).name} sign.`
+  if (selection.kind === 'house')
+    return `Selected: ${ORDINALS[selection.index - 1]} house, ${HOUSES[selection.index - 1]!.name}.`
+  const body = chart.bodies.find((entry) => entry.key === selection.key)
+  if (!body) return ''
+  const house = body.house ? `, ${ORDINALS[body.house - 1]} house` : ''
+  return `Selected: ${PLANET_BY_KEY[body.key].name} in ${SIGN_BY_INDEX(body.sign).name}${house}${body.retrograde ? ', retrograde' : ''}.`
+}
+
 export function ChartWheel({
   chart,
   selected,
@@ -81,6 +93,18 @@ export function ChartWheel({
   const mc = chart.midheaven ? angleOf(chart.midheaven.lon) : null
   const byKey = new Map(chart.bodies.map((body) => [body.key, body]))
   const sectorRefs = useRef<Record<string, SVGGElement | null>>({})
+  const [announced, setAnnounced] = useState('')
+  const firstSelection = useRef(true)
+
+  // The selection the wheel opens on is already on screen, so only a change
+  // is announced.
+  useEffect(() => {
+    if (firstSelection.current) {
+      firstSelection.current = false
+      return
+    }
+    setAnnounced(announceSelection(chart, selected))
+  }, [chart, selected])
 
   // One tab stop for the whole wheel, with the arrow keys moving between its
   // sectors: dozens of stops would turn the wheel into a keyboard maze. The
@@ -271,6 +295,9 @@ export function ChartWheel({
           )
         })}
       </div>
+      <p role="status" aria-atomic="true" className="visually-hidden">
+        {announced}
+      </p>
       <figcaption className="wheel-caption">
         Click a sign, house or planet — the exact degree is in the card. Dashed rings are retrograde.{' '}
         {chart.ascendant ? 'The Ascendant is the line on the left.' : 'No birth time, so no Ascendant or houses.'}

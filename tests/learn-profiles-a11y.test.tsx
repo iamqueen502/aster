@@ -13,6 +13,7 @@ const { computeChart } = await import('../src/shared/astro')
 const { SAMPLE_PROFILE } = await import('../src/shared/sample')
 const { Learn } = await import('../src/client/Learn')
 const { ProfilesPage } = await import('../src/client/pages')
+const { ELEMENTS, MODES, SIGN_BY_INDEX } = await import('../src/shared/content')
 
 const signedIn: Session = { user: { sub: 'alice' }, mode: 'freebuff', database: true }
 const chart = computeChart(SAMPLE_PROFILE)
@@ -109,6 +110,53 @@ test('the Learn tabs name their panel and follow the arrow keys', async () => {
   })
   expect(tabs[0]!.getAttribute('aria-selected')).toBe('true')
   expect(document.activeElement).toBe(tabs[0])
+})
+
+test("a lesson answer's result is announced", async () => {
+  await act(async () => {
+    root.render(
+      <Learn chart={chart} chartId="chart-1" progress={progress} onProgress={() => {}} />,
+    )
+  })
+
+  const next = () =>
+    [...container.querySelectorAll<HTMLButtonElement>('.lesson-actions button')].find(
+      (button) => button.textContent === 'Continue' || button.textContent === 'Finish lesson',
+    )!
+
+  // The first step teaches; the next one asks about the Sun's element.
+  await act(async () => {
+    next().click()
+  })
+  const status = container.querySelector<HTMLElement>('[role="status"]')
+  expect(status).not.toBeNull()
+  expect(status!.getAttribute('aria-atomic')).toBe('true')
+  expect(status!.textContent).toBe('')
+
+  const sun = chart.bodies.find((body) => body.key === 'sun')!
+  const answer = ELEMENTS[SIGN_BY_INDEX(sun.sign).element].name
+  const options = [...container.querySelectorAll<HTMLButtonElement>('.option')]
+  const wrong = options.find((option) => option.textContent !== answer)!
+  await act(async () => {
+    wrong.click()
+  })
+  // The colour on the options says nothing; the result is spoken instead.
+  expect(status!.textContent).toBe(`Not quite — the answer is ${answer}.`)
+
+  // The next question can be right, and the same region says so.
+  await act(async () => {
+    next().click()
+  })
+  expect(status!.textContent).toBe('')
+  const moon = chart.bodies.find((body) => body.key === 'moon')!
+  const right = MODES[SIGN_BY_INDEX(moon.sign).mode].name
+  const rightOption = [...container.querySelectorAll<HTMLButtonElement>('.option')].find(
+    (option) => option.textContent === right,
+  )!
+  await act(async () => {
+    rightOption.click()
+  })
+  expect(status!.textContent).toBe('Right.')
 })
 
 test('the profiles notices reach a status region, loading included', async () => {
