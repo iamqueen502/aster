@@ -81,7 +81,9 @@ that a session check that fails is not reported as being signed out: it says
 so, offers a retry, and reads nothing from or writes nothing to this device in
 the meantime. And that deleting a chart asks first — the safe answer holds
 focus — then moves focus to the chart that takes its row, or to the page
-heading when none is left.
+heading when none is left. And that bringing this device's charts into an
+account keeps their ids: a failure partway leaves only the charts still owing,
+a retry adds no second copy, and each chart's lesson progress arrives with it.
 
 Those tests import the app factory with an injected identity, which leaves the
 deployed path uncovered. `bun run smoke:worker` closes that gap: it loads

@@ -21,7 +21,9 @@ type Authenticate = (request: Request, env: Env) => Promise<FreebuffUser | null>
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
 const TZ = /^[A-Za-z0-9_+\-/]{1,64}$/
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const PROFILE_FIELDS = new Set([
+  'id',
   'label',
   'birthDate',
   'birthTime',
@@ -32,13 +34,21 @@ const PROFILE_FIELDS = new Set([
   'tz',
 ])
 
+export type ParsedProfile = ProfileInput & { id?: string }
+
 /** Validates and normalizes a profile body. Returns a message on failure. */
-export function parseProfileInput(body: unknown): ProfileInput | string {
+export function parseProfileInput(body: unknown): ParsedProfile | string {
   if (!body || typeof body !== 'object' || Array.isArray(body))
     return 'Send the birth details as a JSON object.'
   const record = body as Record<string, unknown>
   for (const key of Object.keys(record))
     if (!PROFILE_FIELDS.has(key)) return `Unexpected field “${key}”.`
+
+  // An import sends the id the chart already has on the reader's device, so
+  // repeating it can find the chart instead of creating a second copy.
+  const id = record.id
+  if (id !== undefined && (typeof id !== 'string' || !UUID.test(id)))
+    return 'That chart id is not valid.'
 
   const label = typeof record.label === 'string' ? record.label.trim() : ''
   if (!label || label.length > 80) return 'Give this chart a name of 1 to 80 characters.'
@@ -86,6 +96,7 @@ export function parseProfileInput(body: unknown): ProfileInput | string {
     lat,
     lon,
     tz,
+    ...(id === undefined ? {} : { id: id as string }),
   }
 }
 
@@ -190,16 +201,25 @@ export function createApp(authenticate: Authenticate = currentUser) {
     const body: unknown = await c.req.json().catch(() => null)
     const input = parseProfileInput(body)
     if (typeof input === 'string') return c.json({ error: input }, 400)
+    const db = c.get('db')
+    const user = c.get('user')
     const now = Date.now()
-    const profile = { ...input, id: crypto.randomUUID(), createdAt: now, updatedAt: now }
-    await c
-      .get('db')
+    const { id: wanted, ...fields } = input
+    const profile = {
+      ...fields,
+      id: wanted ?? crypto.randomUUID(),
+      createdAt: now,
+      updatedAt: now,
+    }
+    // A retried import repeats the same id, so the insert does nothing then.
+    // Only the account that owns the existing chart may read it back.
+    const inserted = await db
       .prepare(
-        'INSERT INTO profiles (id, owner_sub, label, birth_date, birth_time, time_known, place_label, lat, lon, tz, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO profiles (id, owner_sub, label, birth_date, birth_time, time_known, place_label, lat, lon, tz, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING RETURNING id, label, birth_date, birth_time, time_known, place_label, lat, lon, tz, created_at, updated_at',
       )
       .bind(
         profile.id,
-        c.get('user').sub,
+        user.sub,
         profile.label,
         profile.birthDate,
         profile.birthTime,
@@ -211,14 +231,27 @@ export function createApp(authenticate: Authenticate = currentUser) {
         now,
         now,
       )
-      .run()
-    return c.json({ profile }, 201)
+      .first<ProfileRow>()
+    if (inserted) return c.json({ profile: mapProfile(inserted) }, 201)
+
+    const existing = await db
+      .prepare(
+        'SELECT id, owner_sub, label, birth_date, birth_time, time_known, place_label, lat, lon, tz, created_at, updated_at FROM profiles WHERE id = ?',
+      )
+      .bind(profile.id)
+      .first<ProfileRow & { owner_sub: string }>()
+    if (!existing || existing.owner_sub !== user.sub)
+      return c.json({ error: 'That chart id belongs to another account.' }, 409)
+    return c.json({ profile: mapProfile(existing) })
   })
 
   const saveProfile: Handler<AppContext> = async (c) => {
     const body: unknown = await c.req.json().catch(() => null)
-    const input = parseProfileInput(body)
-    if (typeof input === 'string') return c.json({ error: input }, 400)
+    const parsed = parseProfileInput(body)
+    if (typeof parsed === 'string') return c.json({ error: parsed }, 400)
+    // The target chart is the one in the path; an id in the body is not a way
+    // to move it.
+    const { id: _ignored, ...input } = parsed
     const row = await c
       .get('db')
       .prepare(

@@ -232,33 +232,79 @@ export function persistProfile(
   return profile ? updateProfile(profile.id, input, session) : saveProfile(input, session)
 }
 
-/** Moves charts saved on this device into the signed-in account. */
-export async function importLocalProfiles(session: Session | null): Promise<number> {
-  if (!canSync(session)) return 0
-  const pending = localProfiles()
+export type ImportResult = { imported: number; failed: boolean }
+
+/** The chart fields the account accepts, plus the id an import must keep. */
+function importBody(profile: Profile) {
+  return {
+    id: profile.id,
+    label: profile.label,
+    birthDate: profile.birthDate,
+    birthTime: profile.birthTime,
+    timeKnown: profile.timeKnown,
+    placeLabel: profile.placeLabel,
+    lat: profile.lat,
+    lon: profile.lon,
+    tz: profile.tz,
+  }
+}
+
+/**
+ * Copies a device chart into the account under its own id. Repeating the call
+ * finds the chart already there instead of adding a second one, so a retry
+ * after a partway failure cannot copy what already arrived.
+ */
+async function saveImportedProfile(profile: Profile): Promise<Profile> {
+  const result = await api<{ profile: Profile }>('/api/profiles', {
+    method: 'POST',
+    body: JSON.stringify(importBody(profile)),
+  })
+  return result.profile
+}
+
+/**
+ * Lessons are keyed by chart id, so an import that took a new id would strand
+ * every step taken on this device. The id is kept, and this carries that
+ * chart's steps into the account before the local copy goes.
+ */
+async function carryProgress(chartId: string, session: Session | null): Promise<void> {
+  const local = readJson<ProgressState>(PROGRESS_KEY, EMPTY)
+  const prefix = `${chartId}/`
+  const mine = Object.entries(local.lessons).filter(([key]) => key.startsWith(prefix))
+  if (mine.length === 0) return
+  const moved: ProgressState = { lessons: Object.fromEntries(mine) }
+  // A failed write is queued as pending by saveProgress and retried on the next
+  // load, so a network blip here does not drop the steps.
+  await saveProgress(mergeProgress(await loadProgress(session), moved), session)
+  writeJson(PROGRESS_KEY, {
+    lessons: Object.fromEntries(
+      Object.entries(local.lessons).filter(([key]) => !key.startsWith(prefix)),
+    ),
+  })
+}
+
+/**
+ * Moves the charts saved on this device into the signed-in account. Each chart
+ * leaves this device as soon as the account has it, and its progress travels
+ * with it, so a failure partway through leaves only the charts still owing —
+ * a retry repeats the same ids rather than copying anything twice.
+ */
+export async function importLocalProfiles(session: Session | null): Promise<ImportResult> {
+  if (!canSync(session)) return { imported: 0, failed: false }
   let imported = 0
-  for (const profile of pending) {
+  for (const profile of localProfiles()) {
     try {
-      // A copy into the account has no target profile, so the funnel creates.
-      await persistProfile(
-        {
-          label: profile.label,
-          birthDate: profile.birthDate,
-          birthTime: profile.birthTime,
-          timeKnown: profile.timeKnown,
-          placeLabel: profile.placeLabel,
-          lat: profile.lat,
-          lon: profile.lon,
-          tz: profile.tz,
-        },
-        null,
-        session,
+      await saveImportedProfile(profile)
+      // Before the local copy goes, so a failure here retries both steps.
+      await carryProgress(profile.id, session)
+      writeJson(
+        PROFILES_KEY,
+        localProfiles().filter((entry) => entry.id !== profile.id),
       )
       imported += 1
     } catch {
-      break
+      return { imported, failed: true }
     }
   }
-  if (imported === pending.length) writeJson(PROFILES_KEY, [])
-  return imported
+  return { imported, failed: false }
 }

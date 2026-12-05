@@ -630,9 +630,16 @@ export function ProfilesPage({ session }: { session: Session | null }) {
     setMessage('')
     setError('')
     try {
-      const count = await importLocalProfiles(session)
+      const result = await importLocalProfiles(session)
       setProfiles(await listProfiles(session))
-      setMessage(`Brought ${count} chart${count === 1 ? '' : 's'} into your account.`)
+      if (result.imported > 0)
+        setMessage(
+          `Brought ${result.imported} chart${result.imported === 1 ? '' : 's'} into your account.`,
+        )
+      // Whatever is left is still on this device, so trying again picks it up
+      // without copying what already arrived.
+      if (result.failed)
+        setError('Some charts are still on this device. Try again to bring the rest over.')
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not import those charts.')
     }
