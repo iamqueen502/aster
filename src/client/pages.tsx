@@ -128,9 +128,25 @@ function ChartWarnings({ warnings }: { warnings: string[] }) {
 }
 
 /**
- * The reading page's load state, announced through a region that mounts empty
- * and fills afterwards, so the text arrives as a change rather than silently.
- * A failure speaks through its own alert, so this region says nothing for it.
+ * A status message, announced through a region that mounts empty and fills
+ * afterwards, so the text arrives as a change rather than being missed
+ * because it was already there when the region appeared.
+ */
+function Announce({ message }: { message: string }) {
+  const [announced, setAnnounced] = useState('')
+  useEffect(() => {
+    setAnnounced(message)
+  }, [message])
+  return (
+    <p role="status" aria-atomic="true" className="visually-hidden">
+      {announced}
+    </p>
+  )
+}
+
+/**
+ * The reading page's load state. A failure speaks through its own alert, so
+ * this region says nothing for it.
  */
 function ReadingStatus({ state }: { state: 'loading' | 'ready' | 'missing' | 'failed' }) {
   const message =
@@ -141,15 +157,7 @@ function ReadingStatus({ state }: { state: 'loading' | 'ready' | 'missing' | 'fa
         : state === 'missing'
           ? 'That chart is not in your profiles.'
           : ''
-  const [announced, setAnnounced] = useState('')
-  useEffect(() => {
-    setAnnounced(message)
-  }, [message])
-  return (
-    <p role="status" aria-atomic="true" className="visually-hidden">
-      {announced}
-    </p>
-  )
+  return <Announce message={message} />
 }
 
 export function ReadingPage({ id, session }: { id: string; session: Session | null }) {
@@ -505,6 +513,18 @@ export function ProfilesPage({ session }: { session: Session | null }) {
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const local = typeof window === 'undefined' ? 0 : localProfileCount()
+  // One region for what this page says on its own: the load state and the
+  // result of bringing this device's charts over. A failed load speaks
+  // through its own alert, so this region stays empty for it.
+  const status =
+    message ||
+    (loading
+      ? 'Loading your charts.'
+      : loadError
+        ? ''
+        : profiles.length === 0
+          ? 'No charts saved yet.'
+          : 'Your charts are ready.')
 
   useEffect(() => {
     if (!session) return
@@ -577,6 +597,7 @@ export function ProfilesPage({ session }: { session: Session | null }) {
 
   return (
     <>
+      <Announce message={status} />
       <section className="reading-head">
         <div>
           <p className="eyebrow">Profiles</p>

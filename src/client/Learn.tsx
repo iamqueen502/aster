@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { Chart, ProgressState } from '../shared/types'
 import { buildLessons } from './lessons'
 
@@ -21,11 +21,28 @@ export function Learn({
   const saved = progress.lessons[keyFor(active.id)]
   const [index, setIndex] = useState(saved?.step ?? 0)
   const [answers, setAnswers] = useState<Record<string, string>>({})
+  const lessonButtons = useRef<Record<string, HTMLButtonElement | null>>({})
 
   function openLesson(id: string) {
     setActiveId(id)
     setIndex(progress.lessons[keyFor(id)]?.step ?? 0)
     setAnswers({})
+  }
+
+  /** A tablist promises the arrow keys, Home and End, with roving focus. */
+  function stepLesson(event: KeyboardEvent<HTMLButtonElement>) {
+    const at = lessons.findIndex((lesson) => lesson.id === active.id)
+    let next: number | undefined
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown')
+      next = (at + 1) % lessons.length
+    else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp')
+      next = (at + lessons.length - 1) % lessons.length
+    else if (event.key === 'Home') next = 0
+    else if (event.key === 'End') next = lessons.length - 1
+    if (next === undefined) return
+    event.preventDefault()
+    openLesson(lessons[next]!.id)
+    lessonButtons.current[lessons[next]!.id]?.focus()
   }
 
   function record(step: number, done: boolean) {
@@ -65,10 +82,17 @@ export function Learn({
           return (
             <button
               key={lesson.id}
+              id={`lesson-tab-${lesson.id}`}
               role="tab"
               aria-selected={lesson.id === active.id}
+              aria-controls="lesson-panel"
+              tabIndex={lesson.id === active.id ? 0 : -1}
+              ref={(node) => {
+                lessonButtons.current[lesson.id] = node
+              }}
               className={`lesson-tab${lesson.id === active.id ? ' is-active' : ''}`}
               onClick={() => openLesson(lesson.id)}
+              onKeyDown={stepLesson}
             >
               <span className="lesson-index">{order + 1}</span>
               <span>
@@ -82,7 +106,12 @@ export function Learn({
         })}
       </div>
 
-      <article className="lesson-body">
+      <article
+        className="lesson-body"
+        role="tabpanel"
+        id="lesson-panel"
+        aria-labelledby={`lesson-tab-${active.id}`}
+      >
         <header className="lesson-head">
           <h3>{active.title}</h3>
           <p>{active.subtitle}</p>
