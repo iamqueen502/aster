@@ -100,9 +100,12 @@ deployed origin and a browser.
 `bun run dev` (or reuses one already running): in Chromium it tabs to the skip
 link, presses Enter and checks the main region has focus, then follows the
 Profiles link and checks the new page's heading has focus — the two behaviours
-a DOM test can only imitate. It needs `bunx playwright install chromium` once
-on a machine with a browser's libraries, and it does not cover Safari, Firefox
-or a screen reader.
+a DOM test can only imitate. It also seeds one local chart with a lesson step,
+presses "Bring them into my account" and checks the chart and its step reach
+the account, that the row is listed once, that nothing is left on this device,
+and that a reload neither duplicates it nor offers the import again. It needs
+`bunx playwright install chromium` once on a machine with a browser's
+libraries, and it does not cover Safari, Firefox or a screen reader.
 
 ## Limits
 
